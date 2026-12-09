@@ -7,26 +7,47 @@ jobs:
   build:
     runs-on: macos-26-intel
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Unzip project package
         run: |
-          if ls *.zip 1> /dev/null 2>&1; then
-            unzip -o *.zip -d .
+          # 优先按名字解 coin-watch.zip，不再用 *.zip 通配（仓库里有多个 zip 时会把第二个当成文件名而报错）。
+          if [ -f coin-watch.zip ]; then
+            unzip -o coin-watch.zip -d .
+          else
+            COUNT=$(ls *.zip 2>/dev/null | wc -l)
+            if [ "$COUNT" -eq 1 ]; then
+              unzip -o *.zip -d .
+            elif [ "$COUNT" -gt 1 ]; then
+              echo "仓库里有多个 zip 又没有 coin-watch.zip，不知道该解哪个："
+              ls *.zip
+              exit 1
+            else
+              echo "no zip package, build from repo files"
+            fi
           fi
 
       - name: Select Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode.app
-          xcodebuild -version
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+
+      - name: Show Xcode version
+        run: xcodebuild -version
 
       - name: Generate app icon
         run: swift generate-icon.swift
 
-      - name: Archive
+      - name: Archive (no signing)
         run: |
-          set -o pipefail
-          xcodebuild -project CoinWatch.xcodeproj -scheme CoinWatch -configuration Release -destination 'generic/platform=iOS' -archivePath build/CoinWatch.xcarchive archive CODE_SIGNING_ALLOWED=NO | tee build.log
+          xcodebuild -project CoinWatch.xcodeproj \
+            -scheme CoinWatch \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/CoinWatch.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            archive 2>&1 | tee build.log
           test ${PIPESTATUS[0]} -eq 0
 
       - name: Make IPA
@@ -34,6 +55,7 @@ jobs:
           mkdir -p Payload
           cp -r build/CoinWatch.xcarchive/Products/Applications/CoinWatch.app Payload/
           zip -r CW.ipa Payload
+          ls -lh CW.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
@@ -45,5 +67,9 @@ jobs:
       - name: Show key errors
         if: failure()
         run: |
-          grep -B 2 -A 8 -E "error:" build.log | head -80
-          tail -30 build.log
+          if [ -f build.log ]; then
+            grep -B 2 -A 8 -E "error:" build.log | head -80 || true
+            tail -30 build.log
+          else
+            echo "没有 build.log：失败发生在编译之前（看上面的步骤）"
+          fi
