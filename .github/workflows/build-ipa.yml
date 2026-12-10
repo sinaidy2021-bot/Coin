@@ -4,14 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       zip_file:
-        description: '选一个要构建的包'
-        required: true
-        default: '最新的'
-        type: choice
-        options:
-          - 最新的
-          - coin-watch.zip
-          - coin-sight.zip
+        description: '要构建的 zip 文件名，留空自动选最新的'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build:
@@ -20,11 +16,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: List zips in repo
+        run: |
+          echo "=== 仓库根目录的 zip ==="
+          ls -lt *.zip || echo "没有 zip"
+
       - name: Select zip package
         id: pick
         run: |
-          if [ "${{ inputs.zip_file }}" = "最新的" ]; then
-            ZIP=$(ls -t coin-*.zip 2>/dev/null | head -1)
+          # 不写死任何包名：留空就按时间选最新的，有填就用填的那个
+          if [ -z "${{ inputs.zip_file }}" ]; then
+            ZIP=$(ls -t *.zip 2>/dev/null | head -1)
           else
             ZIP="${{ inputs.zip_file }}"
           fi
@@ -43,7 +45,18 @@ jobs:
       - name: Detect project
         id: proj
         run: |
-          PROJ=$(ls -d *.xcodeproj | head -1)
+          # zip 里已有 .xcodeproj 就直接用；只有 project.yml、没有 .xcodeproj 时才跑 xcodegen
+          if ls -d *.xcodeproj >/dev/null 2>&1; then
+            PROJ=$(ls -d *.xcodeproj | head -1)
+          elif [ -f project.yml ]; then
+            brew install xcodegen
+            xcodegen generate
+            PROJ=$(ls -d *.xcodeproj | head -1)
+          else
+            echo "找不到 .xcodeproj，也没有 project.yml"
+            ls -la
+            exit 1
+          fi
           if [ -z "$PROJ" ]; then
             echo "找不到 .xcodeproj"
             ls -la
