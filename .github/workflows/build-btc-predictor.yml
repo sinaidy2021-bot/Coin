@@ -1,0 +1,33 @@
+name: Build BTCPredictor IPA
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip package
+        run: unzip -o btc-ios-code.zip
+      - name: Install XcodeGen and generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild -project BTCPredictor.xcodeproj -scheme BTCPredictor -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/BTCPredictor.app Payload/
+          zip -qr BTCPredictor.ipa Payload
+      - name: Show build errors on failure
+        if: failure()
+        run: |
+          echo "=== error lines ==="
+          grep -E "error:" build.log | head -30 || true
+          echo "=== last 30 lines ==="
+          tail -30 build.log || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BTCPredictor-ipa
+          path: BTCPredictor.ipa
+          retention-days: 7
