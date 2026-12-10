@@ -2,35 +2,45 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      zip_file:
+        description: '要构建的 zip 文件名，留空自动选最新的'
+        required: false
+        default: ''
+        type: string
 
 jobs:
-  detect:
-    runs-on: ubuntu-latest
-    outputs:
-      zips: ${{ steps.list.outputs.zips }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: list
-        run: |
-          echo "=== 仓库根目录的 zip ==="
-          ls -lt *.zip
-          python3 -c "import glob, json, os; print('zips=' + json.dumps(sorted(os.path.basename(p) for p in glob.glob('*.zip'))))" >> "$GITHUB_OUTPUT"
-
   build:
-    needs: detect
     runs-on: macos-26-intel
-    strategy:
-      matrix:
-        zip: ${{ fromJSON(needs.detect.outputs.zips) }}
-      fail-fast: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: List zips in repo
+        run: |
+          echo "=== 仓库根目录的 zip ==="
+          ls -lt *.zip || echo "没有 zip"
+
+      - name: Select zip package
+        id: pick
+        run: |
+          # 不写死任何包名：留空就按时间选最新的，有填就用填的那个
+          if [ -z "${{ inputs.zip_file }}" ]; then
+            ZIP=$(ls -t *.zip 2>/dev/null | head -1)
+          else
+            ZIP="${{ inputs.zip_file }}"
+          fi
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "找不到 zip 包：$ZIP"
+            ls -la *.zip || true
+            exit 1
+          fi
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "用这个包构建：$ZIP"
+
       - name: Unzip project package
         run: |
-          echo "构建这个包：${{ matrix.zip }}"
-          unzip -o "${{ matrix.zip }}" -x '.github/*' -d .
+          unzip -o "${{ steps.pick.outputs.zip }}" -x '.github/*' -d .
 
       - name: Detect project
         id: proj
