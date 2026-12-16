@@ -110,4 +110,12 @@ jobs:
           path: ${{ steps.proj.outputs.app }}.ipa
           retention-days: 7
 
-      -
+      - name: Show key errors
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            grep -B 2 -A 8 -E "error:" build.log | head -80 || true
+            tail -30 build.log
+          else
+            echo "没有 build.log：失败发生在编译之前（看上面的步骤）"
+          fi
